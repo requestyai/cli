@@ -379,6 +379,64 @@ func readPiCatalog(path string) piCatalog {
 	return catalog
 }
 
+// configuredPiModels is what Configure lists in models.json: the picked model
+// first, then every other model and managed policy the profile can use, so
+// plain `pi` can switch between them. When the list cannot be fetched, only
+// the picked model is written.
+func (p *PiHarness) configuredPiModels(opts ConfigureOptions) []piModelConfig {
+	picked := piModelConfigFrom(opts)
+	models := []piModelConfig{picked}
+
+	ctx, cancel := context.WithTimeout(context.Background(), piCatalogTimeout)
+	defer cancel()
+
+	catalog, err := p.fetchCatalog(ctx)
+	if err != nil {
+		return models
+	}
+	for _, model := range catalog.Models {
+		if model.ID == picked.ID {
+			continue
+		}
+		models = append(models, piModelConfig{
+			ID:            model.ID,
+			ContextWindow: model.ContextWindow,
+			MaxTokens:     model.MaxTokens,
+		})
+	}
+
+	return models
+}
+
+// keptPiModels returns the Requesty models already in models.json that the
+// new list does not cover, such as ones added by hand, unchanged.
+func keptPiModels(path string, listed []piModelConfig) []any {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+
+	var existing struct {
+		Providers map[string]struct {
+			Models []map[string]any `json:"models"`
+		} `json:"providers"`
+	}
+	if err := json.Unmarshal(data, &existing); err != nil {
+		return nil
+	}
+
+	var kept []any
+	for _, model := range existing.Providers[piProvider].Models {
+		id, _ := model["id"].(string)
+		if id == "" || slices.ContainsFunc(listed, func(m piModelConfig) bool { return m.ID == id }) {
+			continue
+		}
+		kept = append(kept, model)
+	}
+
+	return kept
+}
+
 func (p *PiHarness) Configure(opts ConfigureOptions) error {
 	if opts.Overwrite {
 		return p.configureOverwrite(opts)
@@ -390,6 +448,13 @@ func (p *PiHarness) Configure(opts ConfigureOptions) error {
 func (p *PiHarness) configureMerge(opts ConfigureOptions) error {
 	modelsPath := p.modelsPath()
 
+	listed := p.configuredPiModels(opts)
+	configuredModels := make([]any, 0, len(listed))
+	for _, model := range listed {
+		configuredModels = append(configuredModels, model)
+	}
+	configuredModels = append(configuredModels, keptPiModels(modelsPath, listed)...)
+
 	models, err := mergeOrCreateJSONConfigFile(modelsPath, map[string]any{
 		"providers": map[string]any{
 			piProvider: map[string]any{
@@ -398,9 +463,7 @@ func (p *PiHarness) configureMerge(opts ConfigureOptions) error {
 				"api":     piAPI,
 				"apiKey":  p.config.APIKey,
 				"headers": attributionHeaders(piTitle),
-				"models": []any{
-					piModelConfigFrom(opts),
-				},
+				"models":  configuredModels,
 			},
 		},
 	})
@@ -438,9 +501,7 @@ func (p *PiHarness) configureOverwrite(opts ConfigureOptions) error {
 				API:     piAPI,
 				APIKey:  p.config.APIKey,
 				Headers: attributionHeaders(piTitle),
-				Models: []piModelConfig{
-					piModelConfigFrom(opts),
-				},
+				Models:  p.configuredPiModels(opts),
 			},
 		},
 	}

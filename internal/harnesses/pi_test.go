@@ -1,18 +1,44 @@
 package harnesses
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/requestyai/cli/internal/client"
 	"github.com/requestyai/cli/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// newPiRouter is a router whose model lists hold the given models and
+// policies. With neither, every list fails, as when offline.
+func newPiRouter(t *testing.T, models, policies []client.Model) string {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		listed := models
+		if r.URL.Path == "/v1/models/managed" {
+			listed = policies
+		}
+		if listed == nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"data": listed}))
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL
+}
+
 func TestPiHarnessRoundTrip(t *testing.T) {
+	routerURL := newPiRouter(t, nil, nil)
 	config := config.Config{
-		RouterBaseURL: "https://router.requesty.ai",
+		RouterBaseURL: routerURL,
 		APIKey:        "my-api-key",
 	}
 
@@ -57,7 +83,7 @@ func TestPiHarnessRoundTrip(t *testing.T) {
 			"other": {"name": "Other provider"},
 			"requesty": {
 				"name": "Requesty",
-				"baseUrl": "https://router.requesty.ai",
+				"baseUrl": "`+routerURL+`",
 				"api": "anthropic-messages",
 				"apiKey": "my-api-key",
 				"headers": {
@@ -96,8 +122,9 @@ func TestPiHarnessLaunchEnvPassesHeaders(t *testing.T) {
 }
 
 func TestPiHarnessConfigureCreatesMissingConfig(t *testing.T) {
+	routerURL := newPiRouter(t, nil, nil)
 	config := config.Config{
-		RouterBaseURL: "https://router.requesty.ai",
+		RouterBaseURL: routerURL,
 		APIKey:        "my-api-key",
 	}
 	configDir := t.TempDir()
@@ -115,7 +142,7 @@ func TestPiHarnessConfigureCreatesMissingConfig(t *testing.T) {
 		"providers": {
 			"requesty": {
 				"name": "Requesty",
-				"baseUrl": "https://router.requesty.ai",
+				"baseUrl": "`+routerURL+`",
 				"api": "anthropic-messages",
 				"apiKey": "my-api-key",
 				"headers": {
@@ -137,4 +164,54 @@ func TestPiHarnessConfigureCreatesMissingConfig(t *testing.T) {
 		"defaultModel": "anthropic/claude-fable-5",
 		"defaultThinkingLevel": "medium"
 	}`, string(settings))
+}
+
+func TestPiHarnessConfigureListsEveryModelTheProfileCanUse(t *testing.T) {
+	models := []client.Model{
+		{ID: "openai/gpt-6", ContextWindow: 400_000, MaxOutputTokens: 128_000},
+		{ID: "anthropic/claude-fable-5", ContextWindow: 1_000_000, MaxOutputTokens: 64_000},
+	}
+	policies := []client.Model{
+		{ID: "claude-fable-5"},
+	}
+	routerURL := newPiRouter(t, models, policies)
+	config := config.Config{
+		RouterBaseURL: routerURL,
+		APIKey:        "my-api-key",
+	}
+	configDir := t.TempDir()
+	modelsPath := filepath.Join(configDir, "models.json")
+	require.NoError(t, os.WriteFile(modelsPath, []byte(`{
+		"providers": {
+			"requesty": {
+				"models": [
+					{"id": "openai/gpt-6", "contextWindow": 1},
+					{"id": "my/hand-added", "name": "Mine"}
+				]
+			}
+		}
+	}`), 0o600))
+	harness := newPiHarness(config, configDir)
+
+	require.NoError(t, harness.Configure(ConfigureOptions{
+		Model:           "anthropic/claude-fable-5",
+		ContextWindow:   1_000_000,
+		MaxOutputTokens: 64_000,
+	}))
+
+	written, err := os.ReadFile(modelsPath)
+	require.NoError(t, err)
+	var got struct {
+		Providers map[string]struct {
+			Models []map[string]any `json:"models"`
+		} `json:"providers"`
+	}
+	require.NoError(t, json.Unmarshal(written, &got))
+	wantModels := []map[string]any{
+		{"id": "anthropic/claude-fable-5", "contextWindow": 1_000_000.0, "maxTokens": 64_000.0},
+		{"id": "claude-fable-5", "contextWindow": 200_000.0, "maxTokens": 8_192.0},
+		{"id": "openai/gpt-6", "contextWindow": 400_000.0, "maxTokens": 128_000.0},
+		{"id": "my/hand-added", "name": "Mine"},
+	}
+	assert.Equal(t, wantModels, got.Providers["requesty"].Models)
 }
