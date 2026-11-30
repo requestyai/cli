@@ -92,7 +92,15 @@ func TestPiHarnessRoundTrip(t *testing.T) {
 					"X-Requesty-Client-Version": "dev"
 				},
 				"models": [
-					{"id": "anthropic/claude-fable-5", "contextWindow": 1000000, "maxTokens": 64000}
+					{
+						"id": "anthropic/claude-fable-5",
+						"name": "anthropic/claude-fable-5",
+						"reasoning": true,
+						"input": ["text", "image"],
+						"cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+						"contextWindow": 1000000,
+						"maxTokens": 64000
+					}
 				]
 			}
 		}
@@ -151,7 +159,15 @@ func TestPiHarnessConfigureCreatesMissingConfig(t *testing.T) {
 					"X-Requesty-Client-Version": "dev"
 				},
 				"models": [
-					{"id": "anthropic/claude-fable-5", "contextWindow": 200000, "maxTokens": 8192}
+					{
+						"id": "anthropic/claude-fable-5",
+						"name": "anthropic/claude-fable-5",
+						"reasoning": true,
+						"input": ["text", "image"],
+						"cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+						"contextWindow": 200000,
+						"maxTokens": 8192
+					}
 				]
 			}
 		}
@@ -169,7 +185,7 @@ func TestPiHarnessConfigureCreatesMissingConfig(t *testing.T) {
 func TestPiHarnessConfigureListsEveryModelTheProfileCanUse(t *testing.T) {
 	models := []client.Model{
 		{ID: "openai/gpt-6", ContextWindow: 400_000, MaxOutputTokens: 128_000},
-		{ID: "anthropic/claude-fable-5", ContextWindow: 1_000_000, MaxOutputTokens: 64_000},
+		{ID: "anthropic/claude-fable-5", ContextWindow: 1_000_000, MaxOutputTokens: 64_000, InputPrice: 0.000003},
 	}
 	policies := []client.Model{
 		{ID: "claude-fable-5"},
@@ -185,8 +201,7 @@ func TestPiHarnessConfigureListsEveryModelTheProfileCanUse(t *testing.T) {
 		"providers": {
 			"requesty": {
 				"models": [
-					{"id": "openai/gpt-6", "contextWindow": 1},
-					{"id": "my/hand-added", "name": "Mine"}
+					{"id": "openai/gpt-5"}
 				]
 			}
 		}
@@ -201,17 +216,12 @@ func TestPiHarnessConfigureListsEveryModelTheProfileCanUse(t *testing.T) {
 
 	written, err := os.ReadFile(modelsPath)
 	require.NoError(t, err)
-	var got struct {
-		Providers map[string]struct {
-			Models []map[string]any `json:"models"`
-		} `json:"providers"`
-	}
+	var got piModels
 	require.NoError(t, json.Unmarshal(written, &got))
-	wantModels := []map[string]any{
-		{"id": "anthropic/claude-fable-5", "contextWindow": 1_000_000.0, "maxTokens": 64_000.0},
-		{"id": "claude-fable-5", "contextWindow": 200_000.0, "maxTokens": 8_192.0},
-		{"id": "openai/gpt-6", "contextWindow": 400_000.0, "maxTokens": 128_000.0},
-		{"id": "my/hand-added", "name": "Mine"},
+	wantModels := []piCatalogModel{
+		piCatalogModelFrom(models[1]),
+		piCatalogModelFrom(policies[0]),
+		piCatalogModelFrom(models[0]),
 	}
 	assert.Equal(t, wantModels, got.Providers["requesty"].Models)
 }
