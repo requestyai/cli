@@ -43,13 +43,7 @@ type piProviderConfig struct {
 	API     string            `json:"api"`
 	APIKey  string            `json:"apiKey"`
 	Headers map[string]string `json:"headers,omitempty"`
-	Models  []piModelConfig   `json:"models"`
-}
-
-type piModelConfig struct {
-	ID            string `json:"id"`
-	ContextWindow int    `json:"contextWindow"`
-	MaxTokens     int    `json:"maxTokens"`
+	Models  []piCatalogModel  `json:"models"`
 }
 
 type PiHarness struct {
@@ -383,58 +377,27 @@ func readPiCatalog(path string) piCatalog {
 // first, then every other model and managed policy the profile can use, so
 // plain `pi` can switch between them. When the list cannot be fetched, only
 // the picked model is written.
-func (p *PiHarness) configuredPiModels(opts ConfigureOptions) []piModelConfig {
+func (p *PiHarness) configuredPiModels(opts ConfigureOptions) []piCatalogModel {
 	picked := piModelConfigFrom(opts)
-	models := []piModelConfig{picked}
 
 	ctx, cancel := context.WithTimeout(context.Background(), piCatalogTimeout)
 	defer cancel()
 
 	catalog, err := p.fetchCatalog(ctx)
 	if err != nil {
-		return models
+		return []piCatalogModel{picked}
 	}
+
+	models := []piCatalogModel{picked}
 	for _, model := range catalog.Models {
 		if model.ID == picked.ID {
+			models[0].Cost = model.Cost
 			continue
 		}
-		models = append(models, piModelConfig{
-			ID:            model.ID,
-			ContextWindow: model.ContextWindow,
-			MaxTokens:     model.MaxTokens,
-		})
+		models = append(models, model)
 	}
 
 	return models
-}
-
-// keptPiModels returns the Requesty models already in models.json that the
-// new list does not cover, such as ones added by hand, unchanged.
-func keptPiModels(path string, listed []piModelConfig) []any {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-
-	var existing struct {
-		Providers map[string]struct {
-			Models []map[string]any `json:"models"`
-		} `json:"providers"`
-	}
-	if err := json.Unmarshal(data, &existing); err != nil {
-		return nil
-	}
-
-	var kept []any
-	for _, model := range existing.Providers[piProvider].Models {
-		id, _ := model["id"].(string)
-		if id == "" || slices.ContainsFunc(listed, func(m piModelConfig) bool { return m.ID == id }) {
-			continue
-		}
-		kept = append(kept, model)
-	}
-
-	return kept
 }
 
 func (p *PiHarness) Configure(opts ConfigureOptions) error {
@@ -453,7 +416,6 @@ func (p *PiHarness) configureMerge(opts ConfigureOptions) error {
 	for _, model := range listed {
 		configuredModels = append(configuredModels, model)
 	}
-	configuredModels = append(configuredModels, keptPiModels(modelsPath, listed)...)
 
 	models, err := mergeOrCreateJSONConfigFile(modelsPath, map[string]any{
 		"providers": map[string]any{
@@ -525,18 +487,12 @@ func (p *PiHarness) configureOverwrite(opts ConfigureOptions) error {
 
 // piModelConfigFrom describes the configured model with its capacities, since
 // Pi caps a model without them at 128k tokens.
-func piModelConfigFrom(opts ConfigureOptions) piModelConfig {
-	entry := piCatalogModelFrom(client.Model{
+func piModelConfigFrom(opts ConfigureOptions) piCatalogModel {
+	return piCatalogModelFrom(client.Model{
 		ID:              opts.Model,
 		ContextWindow:   opts.ContextWindow,
 		MaxOutputTokens: opts.MaxOutputTokens,
 	})
-
-	return piModelConfig{
-		ID:            entry.ID,
-		ContextWindow: entry.ContextWindow,
-		MaxTokens:     entry.MaxTokens,
-	}
 }
 
 func (p *PiHarness) launchEnv(opts LaunchOptions, catalogPath string) (map[string]string, error) {
