@@ -148,7 +148,9 @@ func (v *VSCodeHarness) Configure(opts ConfigureOptions) error {
 		groups = []map[string]any{group}
 	case index >= 0:
 		// Keep what VS Code saved on the group, such as a key entered in
-		// its UI, which is a secret storage reference.
+		// its UI, which is a secret storage reference. A group url makes
+		// VS Code discover models instead of reading ours, so drop it.
+		delete(groups[index], "url")
 		maps.Copy(groups[index], group)
 	default:
 		groups = append(groups, group)
