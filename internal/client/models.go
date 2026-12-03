@@ -22,6 +22,9 @@ type Model struct {
 	CacheReadPrice  float64 `json:"cached_price"`
 
 	DataRetention bool `json:"data_retention"`
+
+	SupportsToolCalling bool `json:"supports_tool_calling"`
+	SupportsVision      bool `json:"supports_vision"`
 }
 
 func (c *Client) Models(ctx context.Context) ([]Model, error) {
