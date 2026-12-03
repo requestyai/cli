@@ -48,7 +48,8 @@ func TestVSCodeHarnessRoundTrip(t *testing.T) {
 	configDir := t.TempDir()
 	modelsPath := filepath.Join(configDir, "chatLanguageModels.json")
 	require.NoError(t, os.WriteFile(modelsPath, []byte(`[
-		{"name": "Other", "vendor": "customendpoint", "models": []},
+		// Added by hand.
+		{"name": "Other", "vendor": "customendpoint", "models": [],},
 		{"name": "Requesty", "vendor": "customendpoint", "apiKey": "${input:chat.lm.secret.abc}", "settings": {"x": 1}, "models": []}
 	]`), 0o600))
 

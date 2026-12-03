@@ -15,6 +15,7 @@ import (
 
 	"github.com/requestyai/cli/internal/client"
 	"github.com/requestyai/cli/internal/config"
+	"github.com/tailscale/hujson"
 )
 
 const (
@@ -247,6 +248,12 @@ func readVSCodeGroups(path string) ([]map[string]any, error) {
 	}
 	if strings.TrimSpace(string(data)) == "" {
 		return nil, nil
+	}
+
+	// VS Code parses this file as JSON with comments and trailing commas.
+	data, err = hujson.Standardize(data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode language models file: %w", err)
 	}
 
 	var groups []map[string]any
