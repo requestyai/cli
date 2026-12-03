@@ -86,11 +86,15 @@ func (v *VSCodeHarness) Description() []string {
 func (v *VSCodeHarness) Status() (Status, error) {
 	status := Status{}
 
+	// The code shell command is optional on macOS, so a user directory
+	// left by VS Code also counts as installed.
 	if path, err := exec.LookPath("code"); err == nil {
 		status.Executable = true
 		status.ExecutablePath = path
 	} else if !errors.Is(err, exec.ErrNotFound) {
 		return status, fmt.Errorf("failed to find executable: %w", err)
+	} else if info, err := os.Stat(v.configDir); err == nil && info.IsDir() {
+		status.Executable = true
 	}
 
 	modelsPath := v.modelsPath()

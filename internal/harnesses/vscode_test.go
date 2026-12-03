@@ -56,6 +56,7 @@ func TestVSCodeHarnessRoundTrip(t *testing.T) {
 
 	status, err := harness.Status()
 	require.NoError(t, err)
+	assert.True(t, status.Executable)
 	assert.False(t, status.Configured)
 
 	require.NoError(t, harness.Configure(ConfigureOptions{Model: "anthropic/claude-sonnet-4-6"}))
