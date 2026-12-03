@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,12 +142,9 @@ func (v *VSCodeHarness) Configure(opts ConfigureOptions) error {
 	case opts.Overwrite:
 		groups = []map[string]any{group}
 	case index >= 0:
-		// A key entered in the VS Code UI is a secret storage reference;
-		// keep it so the group stays valid in the Language Models editor.
-		if apiKey, ok := groups[index]["apiKey"]; ok {
-			group["apiKey"] = apiKey
-		}
-		groups[index] = group
+		// Keep what VS Code saved on the group, such as a key entered in
+		// its UI, which is a secret storage reference.
+		maps.Copy(groups[index], group)
 	default:
 		groups = append(groups, group)
 	}

@@ -49,7 +49,7 @@ func TestVSCodeHarnessRoundTrip(t *testing.T) {
 	modelsPath := filepath.Join(configDir, "chatLanguageModels.json")
 	require.NoError(t, os.WriteFile(modelsPath, []byte(`[
 		{"name": "Other", "vendor": "customendpoint", "models": []},
-		{"name": "Requesty", "vendor": "customendpoint", "apiKey": "${input:chat.lm.secret.abc}", "models": []}
+		{"name": "Requesty", "vendor": "customendpoint", "apiKey": "${input:chat.lm.secret.abc}", "settings": {"x": 1}, "models": []}
 	]`), 0o600))
 
 	harness := newVSCodeHarness(cfg, configDir)
@@ -67,6 +67,7 @@ func TestVSCodeHarnessRoundTrip(t *testing.T) {
 	requesty := groups[1]
 	assert.Equal(t, "messages", requesty["apiType"])
 	assert.Equal(t, "${input:chat.lm.secret.abc}", requesty["apiKey"])
+	assert.Equal(t, map[string]any{"x": float64(1)}, requesty["settings"])
 	assert.Equal(t, []string{"anthropic/claude-sonnet-4-6", "openai/gpt-5", "policy/coding"}, vscodeModelIDs(requesty))
 
 	var gpt vscodeModel
