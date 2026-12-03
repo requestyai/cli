@@ -81,6 +81,7 @@ func Harnesses(cfg config.Config) ([]Harness, error) {
 		NewPiHarness,
 		NewHermesHarness,
 		NewDeepSeekHarness,
+		NewVSCodeHarness,
 	}
 
 	harnesses := make([]Harness, 0, len(constructors))
